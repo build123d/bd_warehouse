@@ -1,6 +1,7 @@
 from importlib import resources
 
 import pytest
+from bd_materials import resolve
 from build123d import IN
 from build123d.objects_curve import Line
 
@@ -20,15 +21,35 @@ def test_read_pipe_data():
 
 
 def test_pipe_section_dimensions():
-    section = PipeSection("1/8", "stainless", "10S")
+    section = PipeSection("1/8", "steel", "40")
     assert section.od == pytest.approx(0.405 * IN)
-    assert section.thickness == pytest.approx(0.049 * IN)
+    assert section.thickness == pytest.approx(0.068 * IN)
     size = section.bounding_box().size
     assert size.X == pytest.approx(0.405 * IN)
     assert size.Y == pytest.approx(0.405 * IN)
 
 
 def test_pipe_along_path():
-    pipe = Pipe("1/8", "stainless", "10S", path=Line((0, 0, 0), (0, 0, 10)))
+    pipe = Pipe("1/8", "steel", "40", path=Line((0, 0, 0), (0, 0, 10)))
     assert pipe.is_valid
     assert pipe.bounding_box().size.Z == pytest.approx(10)
+
+
+@pytest.mark.parametrize(
+    "material, identifier, expected",
+    [
+        # iron pipe is the STD, XS and XXS weights of the same steel pipe
+        ("steel", "40", "mild_steel"),
+        ("iron", "STD", "mild_steel"),
+        ("stainless", "10S", "stainless"),
+    ],
+)
+def test_pipes_carry_their_material(material, identifier, expected):
+    path = Line((0, 0, 0), (0, 0, 10))
+    assert (
+        PipeSection("1/8", material, identifier).material.name == resolve(expected).name
+    )
+    assert (
+        Pipe("1/8", material, identifier, path=path).material.name
+        == resolve(expected).name
+    )
