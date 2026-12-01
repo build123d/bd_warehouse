@@ -118,6 +118,28 @@ class TestThread(unittest.TestCase):
                 self.assertEqual(parameter.default, 0.0)
                 self.assertEqual(list(parameters)[-3:], ["rotation", "align", "mode"])
 
+    def test_a_fade_at_the_start_leaves_the_other_end_finished(self):
+        """The top is squared or chamfered to length whatever the start is, and
+        finishing it leaves the fade at the start whole (issue #97)."""
+        parameters = dict(
+            apex_radius=8.0,
+            apex_width=0.2,
+            root_radius=7.2,
+            root_width=1.0,
+            pitch=1.5,
+            length=6.9,
+        )
+        faded = Thread(**parameters, end_finishes=("fade", "fade"))
+        for top in ("square", "chamfer"):
+            with self.subTest(top=top):
+                thread = Thread(**parameters, end_finishes=("fade", top))
+                self.assertTrue(thread.is_valid)
+                self.assertAlmostEqual(thread.bounding_box().max.Z, 6.9, 5)
+                # the start is the same fade as when both ends are faded
+                self.assertAlmostEqual(
+                    thread.bounding_box().min.Z, faded.bounding_box().min.Z, 5
+                )
+
 
 class TestWhitworthThread(unittest.TestCase):
     def test_full_form_profile(self):

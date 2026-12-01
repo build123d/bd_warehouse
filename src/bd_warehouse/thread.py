@@ -259,7 +259,6 @@ class _ThreadSweep(BasePartObject):
             if end_finishes[0] == "fade":
                 start_tip = self._make_fade_end(True)
                 start_tip.label = "bottom_tip"
-                bd_object.children = list(bd_object.children) + [start_tip]
             elif end_finishes[0] in ["square", "chamfer"]:
                 bd_object.children = self._finish_start(
                     list(bd_object.children), end_finishes[0], chamfer_shape
@@ -274,6 +273,11 @@ class _ThreadSweep(BasePartObject):
                 bd_object.children = self._finish_end(
                     list(bd_object.children), end_finishes[1], chamfer_shape
                 )
+
+            # The bottom tip joins the loops only once the top is finished, which
+            # works back from the end of the list and would take it for a loop
+            if end_finishes[0] == "fade":
+                bd_object.children = list(bd_object.children) + [start_tip]
 
             # Locate the final loop objects in axial order so fade tips can be
             # positioned without retaining a link to the long loop chain.
