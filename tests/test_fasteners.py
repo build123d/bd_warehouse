@@ -554,6 +554,67 @@ def test_long_machine_screws_use_iso888(screw_class, fastener_type, length):
 
 
 @pytest.mark.parametrize(
+    "fastener_type",
+    [
+        "din963",
+        "din965",
+        "din7991",
+        "iso2009",
+        "iso7046",
+        "iso10642",
+        "iso14581",
+        "iso14582",
+    ],
+)
+def test_countersunk_head_is_a_cone_and_a_rim(fastener_type):
+    """The head is a cone from the shank out to the head diameter with a rim
+    above it, and its countersink is that cone carried on to the surface."""
+    for size in CounterSunkScrew.sizes(fastener_type):
+        screw = CounterSunkScrew(size, 20, fastener_type)
+        a, dk, k = (screw.screw_data[p] for p in ["a", "dk", "k"])
+        slope = math.tan(math.radians(a / 2))
+        rim = k - (dk - screw.thread_diameter) / 2 / slope
+        assert rim > 0, size
+
+        head = screw.head_profile().bounding_box()
+        assert head.max.X == pytest.approx(dk / 2), size
+        assert head.size.Z == pytest.approx(k), size
+        hole = screw.countersink_profile("Normal").bounding_box()
+        assert hole.max.X == pytest.approx(screw.thread_diameter / 2 + k * slope)
+        assert hole.max.X > head.max.X
+
+
+@pytest.mark.parametrize(
+    "din_type,iso_type,size,din_head,iso_head",
+    [
+        # DIN 963:1990 table 1 and ISO 2009:2011 table 1
+        ("din963", "iso2009", "M4-0.7", (7.5, 2.2), (8.4, 2.7)),
+        # the cross recessed screws have the heads of the slotted ones
+        ("din965", "iso7046", "M8-1.25", (14.5, 4), (15.8, 4.65)),
+        # DIN 7991:1986 and ISO 10642:2004 table 1
+        ("din7991", "iso10642", "M6-1", (12, 3.3), (11.34, 3.72)),
+    ],
+)
+def test_din_and_iso_countersunk_heads_differ(
+    din_type, iso_type, size, din_head, iso_head
+):
+    """The DIN screws and the ISO screws that superseded them are both offered,
+    each with the head of its own standard (issue #95)."""
+    for fastener_type, head in ((din_type, din_head), (iso_type, iso_head)):
+        screw = CounterSunkScrew(size, 20, fastener_type)
+        assert (screw.screw_data["dk"], screw.screw_data["k"]) == pytest.approx(head)
+        assert screw.is_valid
+
+
+def test_countersunk_sizes_follow_each_standard():
+    """DIN 963 and DIN 7991 cover sizes their ISO successors do not."""
+    assert "M1-0.25" in CounterSunkScrew.sizes("din963")
+    assert "M1-0.25" not in CounterSunkScrew.sizes("iso2009")
+    assert "M24-3" in CounterSunkScrew.sizes("din7991")
+    assert "M24-3" not in CounterSunkScrew.sizes("iso10642")
+
+
+@pytest.mark.parametrize(
     "size,length",
     [
         ("M3-0.5", 8),

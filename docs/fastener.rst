@@ -32,7 +32,7 @@ Here is a list of the classes (and fastener types) provided:
   * :class:`ButtonHeadScrew` : iso7380_1
   * :class:`ButtonHeadWithCollarScrew` : iso7380_2
   * :class:`CheeseHeadScrew` : iso14580, iso7048, iso1207
-  * :class:`CounterSunkScrew` : iso2009, iso14582, iso14581, iso10642, iso7046
+  * :class:`CounterSunkScrew` : iso2009, iso14582, iso14581, iso10642, iso7046, din963, din965, din7991
   * :class:`HexHeadScrew` : iso4017, din931, iso4014
   * :class:`HexHeadWithFlangeScrew` : din1662, din1665
   * :class:`LowProfileScrew` : OpenBuilds
@@ -216,7 +216,7 @@ Screw class, use :class:`__subclasses__()`:
 .. doctest::
 
 	>>> CounterSunkScrew.types()
-	{'iso14582', 'iso10642', 'iso14581', 'iso2009', 'iso7046'}
+	{'iso14582', 'iso10642', 'iso14581', 'iso2009', 'iso7046', 'din963', 'din965', 'din7991'}
 
 .. .. automethod:: Screw.sizes
 
@@ -262,7 +262,7 @@ screw parameters. All derived screws inherit the same API as the base Screw clas
 * :class:`ButtonHeadScrew` : iso7380_1
 * :class:`ButtonHeadWithCollarScrew` : iso7380_2
 * :class:`CheeseHeadScrew` : iso14580, iso7048, iso1207
-* :class:`CounterSunkScrew` : iso2009, iso14582, iso14581, iso10642, iso7046
+* :class:`CounterSunkScrew` : iso2009, iso14582, iso14581, iso10642, iso7046, din963, din965, din7991
 * :class:`HexHeadScrew` : iso4017, din931, iso4014
 * :class:`HexHeadWithFlangeScrew` : din1662, din1665
 * :class:`LowProfileScrew` : OpenBuilds
