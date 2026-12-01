@@ -26,10 +26,13 @@ license:
 
 """
 
+import csv
 import io
 import math
 import random
+from importlib import resources
 
+import bd_warehouse
 import pytest
 from bd_warehouse.fastener import (
     ButtonHeadScrew,
@@ -458,6 +461,29 @@ def test_iso1580_nominal_lengths():
     lengths = PanHeadScrew("M3-0.5", 10, "iso1580").nominal_lengths
     assert lengths == sorted(lengths)
     assert 6 in lengths and 8 in lengths and 68 not in lengths
+
+
+def test_parameter_files_have_one_row_per_size():
+    """A parameter file holds each size once, with every standard or brand that
+    has the size filling its own group of columns in that row. A size given a
+    second row replaces the first when the file is read (issue #96)."""
+    data = resources.files(bd_warehouse) / "data"
+    repeated = set()
+    for path in data.iterdir():
+        if not path.name.endswith("_parameters.csv"):
+            continue
+        with path.open(encoding="utf-8", newline="") as csvfile:
+            sizes = [row[0] for row in list(csv.reader(csvfile))[1:] if row]
+        repeated |= {(path.name, size) for size in sizes if sizes.count(size) > 1}
+    assert repeated == set()
+
+
+def test_heatset_nut_sizes_shared_by_brands():
+    """Brands that offer the same size each keep their own dimensions"""
+    assert "M4-0.7-8.1" in HeatSetNut.sizes("ruthex")
+    assert "M4-0.7-8.1" in HeatSetNut.sizes("CNCKitchen")
+    assert HeatSetNut("M4-0.7-8.1", "ruthex").nut_data["dc"] == pytest.approx(5.6)
+    assert HeatSetNut("M4-0.7-8.1", "CNCKitchen").nut_data["dc"] == pytest.approx(5.7)
 
 
 def test_hex_nut_data_is_consistent():
