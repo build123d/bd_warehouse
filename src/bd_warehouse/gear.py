@@ -149,8 +149,9 @@ class InvoluteToothProfile(BaseLineObject):
         mode (Mode, optional): combination mode. Defaults to Mode.ADD.
 
     Raises:
-        ValueError: If root_fillet is too large, or tip_fillet is negative or too
-            large for the two tip fillets to fit on the tooth tip land.
+        ValueError: If root_fillet is too large, tip_fillet is negative or too
+            large for the two tip fillets to fit on the tooth tip land, or the
+            dedendum leaves no space between teeth at the root circle.
     """
 
     _applies_to = [BuildLine._tag]
@@ -186,25 +187,38 @@ class InvoluteToothProfile(BaseLineObject):
                 "Invalid tip fillet radius, the fillets don't fit on the tooth tip,"
                 " try a smaller value"
             )
+        # The involute only exists outside the base circle. When the root circle is
+        # inside the base circle the flank continues radially down to the root;
+        # otherwise (larger tooth counts) the involute starts on the root circle.
+        involute_start = max(self.base_radius, self.root_radius)
+        α = acos(self.base_radius / involute_start)  # in radians
+        if half_pitch_angle - degrees(tan(α) - α) >= 2 * half_thick_angle:
+            raise ValueError(
+                "No space between teeth at the root circle, try a smaller dedendum"
+            )
         # # Create the involute curve points
-        involute_size = self.addendum_radius - self.base_radius
+        involute_size = self.addendum_radius - involute_start
         pnts = []
         for i in range(11):
-            r = self.base_radius + involute_size * i / 10
+            r = involute_start + involute_size * i / 10
             α = acos(self.base_radius / r)  # in radians
             involute = tan(α) - α
-            if (rp := r * cos(involute)) > self.root_radius:
-                pnts.append((rp, r * sin(involute)))
+            pnts.append((r * cos(involute), r * sin(involute)))
 
         with BuildLine() as tooth:
             rotated_pnts = [
                 Vector(*point).rotate(Axis.Z, -half_pitch_angle) for point in pnts
             ]
             l1 = Spline(*rotated_pnts)
-            root_flank = Vector(self.root_radius, 0).rotate(Axis.Z, -half_pitch_angle)
-            l2 = Line(rotated_pnts[0], root_flank)
+            root_start = rotated_pnts[0]
+            if self.root_radius < self.base_radius:
+                # Radial flank from the base circle down to the root circle
+                root_start = Vector(self.root_radius, 0).rotate(
+                    Axis.Z, -half_pitch_angle
+                )
+                Line(rotated_pnts[0], root_start)
             RadiusArc(
-                l2 @ 1,
+                root_start,
                 Vector(self.root_radius, 0).rotate(Axis.Z, -2 * half_thick_angle),
                 self.root_radius,
             )
@@ -239,8 +253,8 @@ class InvoluteToothProfile(BaseLineObject):
         close = (
             [
                 Edge.make_line(
-                    tooth.vertices().sort_by(Axis.Y)[-1].to_tuple(),
-                    tooth.vertices().sort_by(Axis.Y)[0].to_tuple(),
+                    tuple(tooth.vertices().sort_by(Axis.Y)[-1]),
+                    tuple(tooth.vertices().sort_by(Axis.Y)[0]),
                 )
             ]
             if closed
