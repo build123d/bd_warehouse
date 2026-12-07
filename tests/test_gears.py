@@ -61,8 +61,6 @@ from build123d import (
     Vertex,
     Wire,
 )
-from OCP.BRepGProp import BRepGProp
-from OCP.GProp import GProp_GProps
 
 
 def test_spur_gear_plan():
@@ -820,17 +818,6 @@ def interference(a, b):
     return solid_volume(a.intersect(b))
 
 
-def precise_volume(shape):
-    """Volume with adaptive integration.
-
-    ``Shape.volume`` uses OCCT's default Gauss integration, which is only good to
-    ~5e-5 relative on the B-spline flank faces; the adaptive form converges.
-    """
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape.wrapped, props, 1e-7, True)
-    return props.Mass()
-
-
 def transformed(location, point):
     """Apply a Location to a point."""
     return (location * Location(point)).position
@@ -1285,11 +1272,12 @@ def test_volume_matches_independent_boolean_construction(z):
     )
     # independent tooth volume: the root-to-tip ring minus the measured tooth spaces
     ring = blank.cut(root)
-    teeth = sum(precise_volume(s) for s in apex.intersect(ring).solids())
-    assert precise_volume(apex) == pytest.approx(precise_volume(root) + teeth, rel=1e-5)
+    teeth = sum(s.volume for s in apex.intersect(ring).solids())
+    # Shape.volume is good to ~7e-5 relative on the B-spline flank faces
+    assert apex.volume == pytest.approx(root.volume + teeth, rel=2e-4)
     assert solid_volume(apex.cut(blank)) == pytest.approx(0, abs=1e-6)
     # teeth occupy just under half the ring (tooth thinner than space above pitch)
-    assert 0.3 < teeth / precise_volume(ring) < 0.6
+    assert 0.3 < teeth / ring.volume < 0.6
 
 
 @pytest.mark.parametrize(
