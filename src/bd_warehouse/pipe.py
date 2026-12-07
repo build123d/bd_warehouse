@@ -76,7 +76,7 @@ license:
 from __future__ import annotations
 
 import csv
-import importlib.resources as pkg_resources
+from importlib import resources
 from typing import Literal, Union, cast, get_args
 
 from bd_materials import resolve as resolve_material
@@ -114,12 +114,20 @@ Identifier = Literal[
 ]
 # fmt: on
 Material = Literal["abs", "copper", "iron", "pvc", "stainless", "steel"]
+# the bd_materials names of the pipe materials that go by another name there:
+# "iron" pipe is the STD, XS and XXS weights of the same steel pipe
+MATERIAL_NAMES = {"iron": "mild_steel", "steel": "mild_steel"}
 
 
 def _read_pipe_data() -> dict[str, tuple[float, float]]:
     """Read pipe.csv as {nps + material + identifier: (od, thickness)} in inches."""
     pipe_data: dict[str, tuple[float, float]] = {}
-    with pkg_resources.open_text(bd_warehouse, "pipe.csv") as csvfile:
+    with (
+        resources.as_file(
+            resources.files(bd_warehouse) / "data/pipe.csv"
+        ) as data_resource,
+        data_resource.open(encoding="utf-8", newline="") as csvfile,
+    ):
         reader = csv.reader(csvfile)
         next(reader, None)  # skip the header row
         for row in reader:
@@ -161,7 +169,7 @@ class PipeSection(BaseSketchObject):
     ):
         self.nps = nps
         self.sch = identifier
-        self.material = resolve_material(material)
+        resolved = resolve_material(MATERIAL_NAMES.get(material, material))
 
         if nps not in get_args(Nps):
             raise ValueError(
@@ -192,6 +200,8 @@ class PipeSection(BaseSketchObject):
             Circle(radius=self.id / 2, mode=Mode.SUBTRACT)
 
         super().__init__(obj=cross_section.sketch, align=tuplify(align, 2), mode=mode)
+        # set last: building the sketch object clears its material
+        self.material = resolved
 
 
 class Pipe(BasePartObject):
@@ -261,7 +271,7 @@ class Pipe(BasePartObject):
             align=tuplify(align, 3),
             mode=mode,
         )
-        self.material = resolve_material(material)
+        self.material = resolve_material(MATERIAL_NAMES.get(material, material))
 
         # Add the joints
         RigidJoint(

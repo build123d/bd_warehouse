@@ -43,10 +43,16 @@ from typing import ClassVar, Literal, Optional, Union, cast
 from bd_materials.finishes import black_oxide, zinc_plate
 from bd_materials.materials.metals import mild_steel
 from build123d.build_common import IN, MM, Locations, PolarLocations, validate_inputs
-from build123d.build_enums import Align, Mode, SortBy
+from build123d.build_enums import Align, Mode
 from build123d.build_line import BuildLine
 from build123d.build_part import BuildPart
 from build123d.build_sketch import BuildSketch
+
+try:  # BuildSheet is not yet in a released build123d
+    from build123d.build_sheet import BuildSheet
+except ImportError:
+    BuildSheet = None  # type: ignore[assignment, misc]
+
 from build123d.geometry import (
     Axis,
     Location,
@@ -96,6 +102,13 @@ from bd_warehouse.thread import IsoThread, imperial_str_to_float, is_safe
 
 
 _EndFinish = Literal["raw", "square", "fade", "chamfer"]
+
+
+# Builders that accept ClearanceHole / TapHole. BuildSheet is included only when
+# the installed build123d provides it.
+_HOLE_BUILDER_TAGS = [BuildPart._tag, BuildSketch._tag]
+if BuildSheet is not None:
+    _HOLE_BUILDER_TAGS.append(BuildSheet._tag)
 
 
 def polygon_diagonal(width: float, num_sides: int = 6) -> float:
@@ -289,7 +302,7 @@ def cross_recess(size: str) -> tuple[Face, float]:
     with BuildSketch() as recess:
         Rectangle(m, m / 6)
         Rectangle(m / 6, m)
-        fillet(recess.vertices().group_by(SortBy.DISTANCE)[0], m / 3)
+        fillet(recess.vertices().group_by(lambda v: v.center().length)[0], m / 3)
     return (recess.face(), depths[size])
 
 
@@ -710,6 +723,11 @@ class DomedCapNut(Nut):
     These nuts are tightened like standard hex nuts but offer the added benefit of thread protection
     and a smoother exterior that reduces the risk of snagging or injury.
 
+    Unlike symmetric nuts, both joints are on the open bearing face: joint "a" has its Z axis
+    pointing into the nut towards the dome and joint "b" has its Z axis pointing out of the nut.
+    Connect whichever one matches the direction of the target joint so the dome always faces
+    away from the part.
+
     Args:
         size (str): size specification, e.g. "M6-1"
         fastener_type (Literal["din1587"], optional): Defaults to "din1587".
@@ -736,6 +754,9 @@ class DomedCapNut(Nut):
         mode: Mode = Mode.ADD,
     ):
         super().__init__(size, fastener_type, hand, simple, rotation, align, mode)
+        # Both joints are on the bearing face: "a" with Z pointing into the nut and
+        # "b" with Z pointing out of it, so the dome is never placed against the part
+        RigidJoint("b", self, Location((0, 0, 0), (180, 0, 0)))
 
     def nut_profile(self) -> Face:
         """Create 2D profile of hex nuts with double chamfers"""
@@ -1212,6 +1233,11 @@ class HexNutWithFlange(Nut):
     improved load distribution, and vibration resistance are desired. The flanged base eliminates
     the need for a separate washer in many cases, simplifying assembly and reducing part count.
 
+    Unlike symmetric nuts, both joints are on the flange bearing face: joint "a" has its Z axis
+    pointing into the nut and joint "b" has its Z axis pointing out of the nut. Connect
+    whichever one matches the direction of the target joint so the flange always sits
+    against the part.
+
     Args:
         size (str): size specification, e.g. "M6-1"
         fastener_type (Literal["din1665"], optional): Defaults to "din1665".
@@ -1239,6 +1265,9 @@ class HexNutWithFlange(Nut):
         mode: Mode = Mode.ADD,
     ):
         super().__init__(size, fastener_type, hand, simple, rotation, align, mode)
+        # Both joints are on the bearing face: "a" with Z pointing into the nut and
+        # "b" with Z pointing out of it, so the flange is never placed against the part
+        RigidJoint("b", self, Location((0, 0, 0), (180, 0, 0)))
 
     nut_profile = Nut.default_nut_profile
     nut_plan = Nut.default_nut_plan
@@ -1591,6 +1620,7 @@ class Screw(ABC, BasePartObject):
             "iso14583",
         }
         countersunk_cutoff_standards = {
+            "din965",
             "iso7046",
             "iso7047",
             "iso14581",
@@ -1615,7 +1645,7 @@ class Screw(ABC, BasePartObject):
                 cutoff = 40 * MM
             else:
                 cutoff = 45 * MM
-        elif self.fastener_type in {"iso2009", "iso2010"}:
+        elif self.fastener_type in {"din963", "iso2009", "iso2010"}:
             if self.thread_diameter <= 3 * MM:
                 cutoff = 30 * MM
             elif self.thread_diameter <= 3.5 * MM:
@@ -2261,13 +2291,20 @@ class CounterSunkScrew(Screw):
     Args:
         size (str): size specification, e.g. "M6-1"
         length (float): screw length
-        fastener_type (Literal["iso2009", "iso7046", "iso10642", "iso14581", "iso14582"], optional):
-            Defaults to "iso10642".
+        fastener_type (Literal["din963", "din965", "din7991", "iso2009", "iso7046",
+            "iso10642", "iso14581", "iso14582"], optional): Defaults to "iso10642".
+            din963 - Slotted countersunk head screws, superseded by iso2009
+            din965 - Cross recessed countersunk head screws, superseded by iso7046
+            din7991 - Hexagon socket countersunk head cap screws, superseded
+            by iso10642
             iso2009 - Slotted countersunk head screws
             iso7046 - Cross recessed countersunk flat head screws
             iso10642 - Hexagon socket countersunk head cap screws
             iso14581 - Hexalobular socket countersunk flat head screws
             iso14582 - Hexalobular socket countersunk flat head screws, high head
+
+            The DIN heads are smaller and lower than the ISO heads that replaced
+            them from M3 up, so the two are not interchangeable in a countersink.
         hand (Literal["right","left"], optional): thread direction. Defaults to "right".
         simple (bool, optional): simplify by not creating thread. Defaults to True.
         rotation (RotationLike, optional): object rotation. Defaults to (0, 0, 0).
@@ -2281,12 +2318,18 @@ class CounterSunkScrew(Screw):
 
     def calculate_thread_length(self) -> float:
         """Use the thread-length rule specified by the selected product standard."""
-        if self.fastener_type in {"iso10642", "iso14582"}:
+        if self.fastener_type in {"din7991", "iso10642", "iso14582"}:
             return min(
                 self.max_thread_length,
                 2 * self.thread_diameter + 12 * MM,
             )
-        if self.fastener_type in {"iso2009", "iso7046", "iso14581"}:
+        if self.fastener_type in {
+            "din963",
+            "din965",
+            "iso2009",
+            "iso7046",
+            "iso14581",
+        }:
             return self.machine_screw_thread_length()
         return self.default_thread_length()
 
@@ -2295,7 +2338,14 @@ class CounterSunkScrew(Screw):
         size: str,
         length: float,
         fastener_type: Literal[
-            "iso2009", "iso7046", "iso10642", "iso14581", "iso14582"
+            "din963",
+            "din965",
+            "din7991",
+            "iso2009",
+            "iso7046",
+            "iso10642",
+            "iso14581",
+            "iso14582",
         ] = "iso10642",
         hand: Literal["right", "left"] = "right",
         simple: bool = True,
@@ -2319,21 +2369,47 @@ class CounterSunkScrew(Screw):
         return self.screw_data["k"]
 
     def head_profile(self) -> Face:
-        """Create 2D profile of countersunk screw heads"""
+        """Create 2D profile of countersunk screw heads
+
+        The head is a cone rising from the shank at the countersink angle until
+        it reaches the head diameter, with a short cylindrical rim taking it up
+        to the head height - how DIN 7991 draws it, and what an ISO head is once
+        its theoretical sharp edge has been taken off.
+        """
         a, k, dk = (self.screw_data[p] for p in ["a", "k", "dk"])
+        shank_radius = self.thread_diameter / 2
+        cone_height = min(k, (dk / 2 - shank_radius) / tan(radians(a / 2)))
+        rim = k - cone_height
+        outline = [(0, 0), (shank_radius, 0), (dk / 2, cone_height)]
+        if rim > 1e-6:
+            outline.append((dk / 2, k))
+        outline.append((0, k))
         with BuildSketch(Plane.XZ) as profile:
-            Trapezoid(dk, k, 90 - a / 2, align=(Align.CENTER, Align.MAX), rotation=180)
-            fillet(profile.vertices().group_by(Axis.Y)[-1], k * 0.075)
-            split(bisect_by=Plane.YZ)
+            Polygon(*outline, align=None)
+            # the edge of the head is rounded or flat; round it where there is
+            # rim enough to round
+            edge = min(k * 0.075, rim / 2)
+            if edge > 1e-6:
+                fillet(
+                    profile.vertices().sort_by(Axis.X)[-2:].sort_by(Axis.Z)[-1], edge
+                )
         return profile.sketch.face()
 
     head_recess = Screw.default_head_recess
 
     def countersink_profile(self, fit: Literal["Close", "Normal", "Loose"]) -> Face:
-        """Create 2D profile of countersink profile"""
-        a, dk, k = (self.screw_data[p] for p in ["a", "dk", "k"])
+        """Create 2D profile of countersink profile
+
+        The countersink is the head's cone carried on to the surface, where it
+        is wider than the head by the rim: the theoretical head diameter of the
+        ISO standards, which their flushness gauges are made to.
+        """
+        a, k = (self.screw_data[p] for p in ["a", "k"])
+        diameter = self.thread_diameter + 2 * k * tan(radians(a / 2))
         with BuildSketch(Plane.XZ) as profile:
-            Trapezoid(dk, k, 90 - a / 2, align=(Align.CENTER, Align.MIN), rotation=180)
+            Trapezoid(
+                diameter, k, 90 - a / 2, align=(Align.CENTER, Align.MIN), rotation=180
+            )
             split(bisect_by=Plane.YZ)
         return profile.sketch.face()
 
@@ -3147,11 +3223,17 @@ class ShoulderScrew(Screw):
         """Return a stepped cutter for the precision shoulder and threaded end."""
         thread_hole = super().make_body_hole(hole_radius, depth, head_offset)
         shoulder_hole = Solid.make_cylinder(
-            radius=self.screw_data["ds"] / 2,
+            radius=self.shoulder_radius,
             height=min(head_offset + self.length, depth),
             plane=Plane(Vector(0, 0, 0), z_dir=Vector(0, 0, -1)),
         )
         return shoulder_hole.fuse(thread_hole)
+
+    @property
+    def shoulder_radius(self) -> float:
+        """Nominal ISO 7379 shoulder radius (f9 tolerance) - the bearing
+        surface for pivots and guides, distinct from thread_diameter."""
+        return self.screw_data["ds"] / 2
 
 
 class SocketHeadCapScrew(Screw):
@@ -3840,7 +3922,7 @@ class ClearanceHole(BasePartObject):
         ValueError: No depth provided
     """
 
-    _applies_to = [BuildPart._tag]
+    _applies_to = _HOLE_BUILDER_TAGS
 
     def __init__(
         self,
@@ -3919,7 +4001,7 @@ class TapHole(BasePartObject):
         ValueError: No depth provided
     """
 
-    _applies_to = [BuildPart._tag]
+    _applies_to = _HOLE_BUILDER_TAGS
 
     def __init__(
         self,

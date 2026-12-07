@@ -93,7 +93,109 @@ def test_invalid_spur_gear_root_fillet():
             module=1,
             tooth_count=100,
             pressure_angle=14.5,
-            root_fillet=0.5,
+            root_fillet=1.0,
+        )
+
+
+@pytest.mark.parametrize(
+    "tooth_count, pressure_angle",
+    [(106, 20), (150, 20), (53, 25), (80, 25), (284, 14.5)],
+)
+def test_large_tooth_count_gears_are_valid(tooth_count, pressure_angle):
+    """Tooth counts that put the root circle well outside the base circle"""
+    assert SpurGearPlan(2, tooth_count, pressure_angle).is_valid
+    assert SpurGear(2, tooth_count, pressure_angle, 5).is_valid
+
+
+def test_large_tooth_count_helical_gear_is_valid():
+    assert HelicalGear(2, 90, 20, 30, 10).is_valid
+
+
+@pytest.mark.parametrize(
+    "tooth_count, pressure_angle", [(42, 20), (60, 20), (150, 20), (30, 25)]
+)
+def test_involute_starts_on_root_circle_when_root_is_outside_base(
+    tooth_count, pressure_angle
+):
+    def involute(angle):
+        return math.tan(angle) - angle
+
+    profile = InvoluteToothProfile(2, tooth_count, pressure_angle)
+    assert profile.root_radius > profile.base_radius
+    flank = [
+        e for e in profile.edges() if (e @ 0.5).Y > 0 and e.geom_type != GeomType.CIRCLE
+    ]
+    assert [e.geom_type for e in flank] == [GeomType.BSPLINE]  # no radial line
+    start = min((flank[0] @ 0, flank[0] @ 1), key=lambda v: v.length)
+    assert start.length == pytest.approx(profile.root_radius, abs=1e-6)
+    # every flank point lies on the exact involute
+    half = math.pi / (2 * tooth_count) + involute(math.radians(pressure_angle))
+    for i in range(101):
+        p = flank[0] @ (i / 100)
+        r = math.hypot(p.X, p.Y)
+        expected = half - involute(math.acos(profile.base_radius / r))
+        assert r * (math.atan2(p.Y, p.X) - expected) == pytest.approx(0, abs=5e-3)
+
+
+def test_radial_root_flank_is_kept_when_root_is_inside_base():
+    profile = InvoluteToothProfile(2, 12, 20)
+    assert profile.root_radius < profile.base_radius
+    flank = [
+        e for e in profile.edges() if (e @ 0.5).Y > 0 and e.geom_type != GeomType.CIRCLE
+    ]
+    assert {e.geom_type for e in flank} == {GeomType.LINE, GeomType.BSPLINE}
+
+
+def test_no_tooth_space_is_reported():
+    with pytest.raises(ValueError, match="dedendum"):
+        # flanks of neighbouring teeth meet 4.792 mm below the pitch circle
+        InvoluteToothProfile(2, 200, 20, dedendum=4.842)
+
+
+def test_involute_tooth_profile_can_be_closed():
+    profile = InvoluteToothProfile(2, 60, 20, closed=True)
+    assert profile.is_closed
+    assert not InvoluteToothProfile(2, 60, 20).is_closed
+
+
+def test_spur_gear_plan_tip_fillet():
+    module, tooth_count, pressure_angle, tip_fillet = (1.55, 35, 20, 0.2)
+    unfilleted = SpurGearPlan(module, tooth_count, pressure_angle)
+    zero_fillet = SpurGearPlan(module, tooth_count, pressure_angle, tip_fillet=0)
+    filleted = SpurGearPlan(module, tooth_count, pressure_angle, tip_fillet=tip_fillet)
+
+    assert zero_fillet.area == pytest.approx(unfilleted.area)
+    assert len(zero_fillet.edges()) == len(unfilleted.edges())
+    assert filleted.is_valid
+    assert filleted.area < unfilleted.area
+    tip_arcs = [
+        e
+        for e in filleted.edges().filter_by(GeomType.CIRCLE)
+        if e.radius == pytest.approx(tip_fillet)
+    ]
+    # Each tooth has two rounded tip corners
+    assert len(tip_arcs) == 2 * tooth_count
+    # The rounds stay on the tip land, so the outside diameter is unchanged
+    outside_arcs = filleted.edges().filter_by(GeomType.CIRCLE).group_by(Edge.radius)
+    assert outside_arcs[-1][0].radius == pytest.approx(unfilleted.addendum_radius)
+
+
+def test_spur_gear_tip_fillet():
+    sharp = SpurGear(1.55, 35, 20, 8, root_fillet=0.3)
+    rounded = SpurGear(1.55, 35, 20, 8, root_fillet=0.3, tip_fillet=0.2)
+
+    assert rounded.is_valid
+    assert rounded.volume < sharp.volume
+    assert rounded.area < sharp.area
+    # One cylindrical face per rounded tip corner
+    assert len(rounded.faces()) == len(sharp.faces()) + 2 * 35
+
+
+@pytest.mark.parametrize("tip_fillet", [-0.1, 0.95, 5])
+def test_invalid_spur_gear_tip_fillet(tip_fillet):
+    with pytest.raises(ValueError, match="tip_fillet|tip fillet"):
+        SpurGearPlan(
+            module=1.55, tooth_count=35, pressure_angle=20, tip_fillet=tip_fillet
         )
 
 
@@ -234,6 +336,24 @@ def test_rack_root_fillet():
         RackGearPlan(2, 8, 20, root_fillet=1)
 
 
+def test_rack_tip_fillet():
+    unfilleted = RackGearPlan(2, 8, 20)
+    zero_fillet = RackGearPlan(2, 8, 20, tip_fillet=0)
+    filleted = RackGearPlan(2, 8, 20, tip_fillet=0.5)
+    rack = RackGear(2, 8, 20, 8, root_fillet=0.5, tip_fillet=0.5)
+
+    assert zero_fillet.area == pytest.approx(unfilleted.area)
+    assert len(zero_fillet.edges()) == len(unfilleted.edges())
+    assert filleted.area < unfilleted.area
+    assert len(filleted.edges().filter_by(GeomType.CIRCLE)) == 2 * 8
+    assert filleted.bounding_box().max.Y == pytest.approx(filleted.addendum)
+    assert rack.is_valid
+    assert rack.tip_fillet == pytest.approx(0.5)
+
+    with pytest.raises(ValueError, match="Invalid tip fillet radius"):
+        RackGearPlan(2, 8, 20, tip_fillet=1.3)
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -244,6 +364,7 @@ def test_rack_root_fillet():
         {"helix_angle": 90},
         {"module_system": "invalid"},
         {"root_fillet": -0.1},
+        {"tip_fillet": -0.1},
         {"addendum": 0},
         {"dedendum": 0},
         {"base_height": 0},
@@ -293,6 +414,17 @@ def test_transverse_module_helical_gear():
     assert 2 * gear.pitch_radius == pytest.approx(20)
     assert 2 * gear.addendum_radius == pytest.approx(22)
     assert gear.transverse_module == pytest.approx(1)
+
+
+def test_helical_gear_tip_fillet():
+    unfilleted = HelicalGear(1.5, 30, 20, 15, 8)
+    filleted = HelicalGear(1.5, 30, 20, 15, 8, tip_fillet=0.2)
+
+    assert filleted.is_valid
+    assert filleted.volume < unfilleted.volume
+    assert filleted.addendum_radius == pytest.approx(unfilleted.addendum_radius)
+    with pytest.raises(ValueError, match="Invalid tip fillet radius"):
+        HelicalGear(1.5, 30, 20, 15, 8, tip_fillet=1.5)
 
 
 def test_zero_angle_helical_gear_matches_spur_gear():

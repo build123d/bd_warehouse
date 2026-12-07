@@ -75,7 +75,6 @@ from build123d import (
     RotationLike,
     SlotCenterToCenter,
     SlotOverall,
-    SortBy,
     Text,
     Vector,
     chamfer,
@@ -1472,8 +1471,12 @@ class RouterSpindleMount(BasePartObject):
                 with BuildSketch(faceplate.faces().sort_by(Axis.Y)[-1]):
                     RectangleRounded(27.45 * 2, 13, 2.5)
                 extrude(amount=-1 * MM, mode=Mode.SUBTRACT)
+                # the floor of the pocket: the flat face just below the top one
                 with BuildSketch(
-                    faceplate.faces().filter_by(Axis.Y).sort_by(Axis.Y)[-2]
+                    faceplate.faces()
+                    .filter_by(GeomType.PLANE)
+                    .filter_by(Axis.Y)
+                    .sort_by(Axis.Y)[-2]
                 ):
                     Text("OPENBUILDS", 7.5 * MM, font_style=FontStyle.BOLD)
                 extrude(amount=0.1 * MM)
@@ -1556,7 +1559,7 @@ class ShimWasher(BasePartObject):
                 Circle(od / 2)
                 Circle(bore / 2, mode=Mode.SUBTRACT)
             extrude(amount=thickness)
-            fillet(shim.edges().group_by(SortBy.LENGTH)[-1], thickness / 5)
+            fillet(shim.edges().group_by(Edge.length)[-1], thickness / 5)
 
         super().__init__(
             cast(Part, shim.part), rotation=rotation, align=align, mode=mode
