@@ -312,6 +312,16 @@ class TestBSPPThread(unittest.TestCase):
                 self.assertTrue(thread.is_valid)
                 self.assertAlmostEqual(thread.crest_diameter, crest_diameter)
 
+    def test_square_end_finishes_keep_both_ends(self):
+        """Square ends clip to length without dropping an end loop."""
+        length = 11 * 25.4 / 14
+        thread = BSPPThread("G1/2", length, end_finishes=("square", "square"))
+        bounds = thread.bounding_box()
+        self.assertTrue(thread.is_valid)
+        self.assertGreater(min(child.volume for child in thread.children), 0)
+        self.assertAlmostEqual(bounds.min.Z, 0, delta=1e-4)
+        self.assertAlmostEqual(bounds.max.Z, length, delta=1e-4)
+
     def test_parsing(self):
         with self.assertRaises(ValueError):
             BSPPThread("G7", length=8)

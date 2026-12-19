@@ -217,7 +217,9 @@ class _ThreadSweep(BasePartObject):
         self.right_hand = hand == "right"
         self.end_finishes = end_finishes
         self.tooth_height = abs(self.apex_radius - self.root_radius)
-        self.thread_profile = thread_profile
+        # Avoid OCCT boolean failures when an end plane is coincident with the
+        # swept profile's boundary edges.
+        self.thread_profile = thread_profile.moved(Location((1e-6, 0, 0)))
         self.thread_loops = None
 
         # Create base cylindrical thread. The guard keeps construction in one
@@ -772,10 +774,6 @@ class WhitworthThread(BasePartObject):
             if not isinstance(truncated, Face):
                 raise RuntimeError("Unable to create the truncated Whitworth profile")
             self.thread_profile = truncated
-            # A flat crest centred exactly at profile X=0 is coincident with the
-            # bottom end plane and can produce a null OCCT square/chamfer boolean.
-            # A negligible axial phase shift avoids that coincidence.
-            self.thread_profile.move(Location((1e-6, 0, 0)))
 
         if simple:
             # a Part with nothing in it: the profile is kept, the sweep is not
