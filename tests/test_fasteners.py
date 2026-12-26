@@ -501,6 +501,16 @@ def test_hex_nut_data_is_consistent():
     assert HexNut("M3-0.5", "iso4035").nut_thickness == pytest.approx(1.8)
 
 
+@pytest.mark.parametrize("size", ["M42", "M48", "M56", "M64"])
+def test_large_iso7090_washers_have_the_iso7091_bore(size):
+    """From M42 on, grades A (ISO 7090) and C (ISO 7091) share the inner diameter."""
+    from bd_warehouse.fastener import read_fastener_parameters_from_csv
+
+    chamfered = read_fastener_parameters_from_csv("chamfered_washer_parameters.csv")
+    plain = read_fastener_parameters_from_csv("plain_washer_parameters.csv")
+    assert chamfered[size]["iso7090:d1"] == plain[size]["iso7091:d1"]
+
+
 @pytest.mark.parametrize(
     "screw_class,fastener_type",
     [

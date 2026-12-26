@@ -51,6 +51,13 @@ def test_external_snap_ring_parameters():
     assert parameters["d2_tol-"] == -0.04
 
 
+@pytest.mark.parametrize("ring_class", [ExternalSnapRing, InternalSnapRing])
+def test_retaining_ring_is_thinner_than_its_groove(ring_class):
+    for ring_size in ring_class.sizes():
+        parameters = ring_class.parameters(ring_size)
+        assert parameters["s"] < parameters["m"], ring_size
+
+
 def test_retaining_ring_select_by_size():
     assert RetainingRing.select_by_size("3") == {ExternalSnapRing: ["DIN471"]}
     assert RetainingRing.select_by_size("10") == {
